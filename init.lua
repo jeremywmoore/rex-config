@@ -23,7 +23,23 @@ rex.action{
     local script = os.getenv("HOME") .. "/.config/rex/opener.sh"
     local shell = "com.superlogical.terminal.shell"
 
+    -- Bare rex.call goes to the server the action was invoked against. From the
+    -- palette while a devbox session is focused, that's the devbox server,
+    -- where these panes would run on Linux and never find this Mac's script.
+    -- This Lua (and rex.exec) always runs on the Mac, though, so detect that
+    -- case by host_id and re-run the action against the local server.
+    local function invoked_remotely()
+      local me, merr = rex.call("server.status")
+      if merr ~= nil or me == nil then return false end
+      for _, label in ipairs(rex.servers()) do
+        local ok, st = pcall(function() return rex.server(label).call("server.status") end)
+        if ok and type(st) == "table" and st.host_id == me.host_id then return true end
+      end
+      return false
+    end
+
     -- Restart rather than reuse, so a stale pane never hides a dead loop.
+    -- (When invoked remotely this also clears a misplaced `opener` session there.)
     local list, err = rex.call("session.list")
     if err ~= nil then error(err, 0) end
     for _, s in ipairs(list.sessions or {}) do
@@ -34,6 +50,15 @@ rex.action{
         local _, derr = rex.call("session.destroy", { session_id = s.session_id })
         if derr ~= nil then error(derr, 0) end
       end
+    end
+
+    if invoked_remotely() then
+      local r, xerr = rex.exec({ "rex", "do", "opener_start",
+        "host=" .. host, "port=" .. port, "oauth_port=" .. oauth_port },
+        { timeout = 25 })
+      if r == nil then error(xerr, 0) end
+      if r.code ~= 0 then error("local opener_start failed: " .. (r.stderr or ""), 0) end
+      return { relayed_from_remote = true, host = host, port = port, oauth_port = oauth_port }
     end
 
     local function pane(label, command)
