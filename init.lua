@@ -53,7 +53,12 @@ rex.action{
     end
 
     if invoked_remotely() then
-      local r, xerr = rex.exec({ "rex", "do", "opener_start",
+      -- The server started by the app has no `rex` on its PATH (only panes
+      -- and CLI callers do), so name the binary by its full path.
+      local rex_bin = (os.getenv("REX_BIN_DIR") or (os.getenv("HOME") ..
+        "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"))
+        .. "/rex"
+      local r, xerr = rex.exec({ rex_bin, "do", "opener_start",
         "host=" .. host, "port=" .. port, "oauth_port=" .. oauth_port },
         { timeout = 25 })
       if r == nil then error(xerr, 0) end
